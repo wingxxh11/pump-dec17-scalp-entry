@@ -40,7 +40,7 @@ const num = (name: string, fallback: number): number => {
 const MODE = typeof params.PUMP_MODE === 'string' ? params.PUMP_MODE : 'momentum';
 const MIN_AGE = num('PUMP_MIN_AGE', 100); // slots before a coin is eligible
 const MIN_REAL = num('PUMP_MIN_REAL', 16); // real reserve floor, SOL
-const MIN_SHARE = num('PUMP_MIN_SHARE', 0.7); // lifetime buy share of SOL flow
+const MIN_SHARE = num('PUMP_MIN_SHARE', 0.71); // lifetime buy share of SOL flow (0.705-0.72 plateau on dev, 0.71 peak)
 const MOM_LO = num('PUMP_MOM_LO', 1.5); // price / launch price band
 const MOM_HI = num('PUMP_MOM_HI', 6.0);
 const STAKE_FRAC = num('PUMP_STAKE_FRAC', 0.0095); // stake = frac * real reserve
