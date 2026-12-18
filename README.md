@@ -9,8 +9,10 @@ the launch-bundle wave, then buy only coins with deep real reserve,
 dominant lifetime buy flow, and price inside a proven momentum band.
 Reserve-scaled stake, one position per coin, mechanical exits (stop,
 take-profit, trailing drop, confirm-or-leave timer), and late share-only
-pacing so the 20-distinct-coin guardrail stays reachable. Deterministic;
-paper money only.
+pacing so the 20-distinct-coin guardrail stays reachable. Revision: a
+depth-aware exit-liquidity ladder banks part of a winner at +18% (more
+when the position is large against the coin's real reserve) instead of
+waiting for one full-size exit print. Deterministic; paper money only.
 
 ## Run it
 

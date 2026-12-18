@@ -17,6 +17,15 @@
 // buy-share bar relaxes, in two steps; the reserve floor never does
 // (measured: relaxing reserve floods the book with weak coins).
 //
+// Exit-liquidity ladder (revision, measured on this kit): once a trade
+// is up 18%, bank part of it instead of waiting for the full take-profit
+// print — half normally, three quarters when the position is large
+// against the coin's current real reserve, because that exit is the one
+// that moves the curve. The remainder keeps the same take-profit, with a
+// looser trailing drop so a banked winner is not shaken out early. A
+// one-batch signal-persistence (lag) gate was measured and rejected: it
+// cut dev PnL by over 40%, so entries stay same-batch.
+//
 // Fully deterministic: decisions are pure functions of the event stream.
 // Paper money only; nothing here touches real funds.
 
@@ -57,6 +66,11 @@ const DIP_PEAK = num('PUMP_DIP_PEAK', 2.2); // dip mode: prior peak multiple
 const DIP_LO = num('PUMP_DIP_LO', 0.5); // dip mode: pullback band vs peak
 const DIP_HI = num('PUMP_DIP_HI', 0.78);
 const FLOW_SHARE = num('PUMP_FLOW_SHARE', 0.55); // flow mode: recent buy share
+const LADDER_AT = num('PUMP_LADDER_AT', 1.18); // bank part of a winner here
+const LADDER_FRAC = num('PUMP_LADDER_FRAC', 0.5); // fraction banked (deep exit)
+const LADDER_FRAC_THIN = num('PUMP_LADDER_FRAC_THIN', 0.75); // thin exit
+const LADDER_THIN = num('PUMP_LADDER_THIN', 0.012); // position / real reserve
+const LADDER_TRAIL_DROP = num('PUMP_LADDER_TRAIL_DROP', 0.82); // after banking
 
 const LAMPORTS = 1_000_000_000;
 
@@ -78,6 +92,8 @@ interface Position {
   entrySlot: number;
   peakRatio: number;
   exitSent: boolean;
+  ladderDone: boolean; // partial bank already filled
+  partialSent: boolean; // partial bank order in flight
 }
 
 const coins = new Map<string, Coin>();
@@ -134,10 +150,18 @@ function observe(batch: Batch): void {
       held.set(fill.mint, {
         entryPrice: coin ? coin.price : 0,
         entrySlot: fill.slot, peakRatio: 1, exitSent: false,
+        ladderDone: false, partialSent: false,
       });
       distinct.add(fill.mint);
     } else {
-      held.delete(fill.mint);
+      const pos = held.get(fill.mint);
+      if (pos && pos.partialSent && !pos.exitSent) {
+        // The ladder bank filled; the remainder is still ours to manage.
+        pos.partialSent = false;
+        pos.ladderDone = true;
+      } else {
+        held.delete(fill.mint);
+      }
     }
   }
 }
@@ -192,10 +216,26 @@ function onBatch(state: BotState, batch: Batch): OrderInput[] {
     const ratio = coin.price / pos.entryPrice;
     if (ratio > pos.peakRatio) pos.peakRatio = ratio;
     const age = batch.slot - pos.entrySlot;
+    // Depth-aware ladder: price our exit against the curve we exit into.
+    if (!pos.ladderDone && !pos.partialSent && ratio >= LADDER_AT && ratio < TAKE) {
+      const posSol = (Number(BigInt(holding.token_amount)) * coin.price) / LAMPORTS;
+      const depthFrac = coin.realSol > 0 ? posSol / coin.realSol : 1;
+      const frac = depthFrac > LADDER_THIN ? LADDER_FRAC_THIN : LADDER_FRAC;
+      const amount = BigInt(Math.floor(Number(BigInt(holding.token_amount)) * frac));
+      if (amount > 0n) {
+        pos.partialSent = true;
+        orders.push({
+          side: 'sell', mint,
+          token_amount: amount, max_slippage_bps: 1500,
+        });
+        continue;
+      }
+    }
+    const trailDrop = pos.ladderDone ? LADDER_TRAIL_DROP : TRAIL_DROP;
     const leave =
       ratio <= STOP ||
       ratio >= TAKE ||
-      (pos.peakRatio >= TRAIL_ARM && ratio <= pos.peakRatio * TRAIL_DROP) ||
+      (pos.peakRatio >= TRAIL_ARM && ratio <= pos.peakRatio * trailDrop) ||
       (age >= CONFIRM && ratio < CONFIRM_RATIO);
     if (leave) {
       pos.exitSent = true;
